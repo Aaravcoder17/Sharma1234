@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Sharma Gifts® — Originality Check</title>
+<style>
+  :root {
+    --bg1:#0f172a; --bg2:#1e293b;
+    --accent:#6e8efb; --success:#16a34a;
+    --danger:#ef4444; --muted:#94a3b8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; font-family:system-ui, sans-serif;
+    background: linear-gradient(135deg,var(--bg1),var(--bg2));
+    color:white; min-height:100vh;
+    display:flex; align-items:center; justify-content:center; padding:20px;
+  }
+  .app {
+    width:100%; max-width:420px; background:#1e293b;
+    border-radius:14px; box-shadow:0 10px 30px rgba(0,0,0,0.4);
+    overflow:hidden;
+  }
+  header {
+    padding:18px; text-align:center; position:relative;
+  }
+  header h1 {
+    margin:0; font-size:20px;
+    font-family: 'Brush Script MT', cursive;
+    color:white;
+  }
+  #logoutBtn {
+    position:absolute; left:12px; top:50%; transform:translateY(-50%);
+    font-size:14px; cursor:pointer; background:transparent;
+    border:none; color:var(--muted);
+  }
+  .content { padding:20px; }
+  label { display:block; font-size:13px; margin-top:8px; }
+  input {
+    width:100%; padding:10px; margin-top:6px;
+    border-radius:8px; border:1px solid #334155; background:#0f172a;
+    color:white;
+  }
+  .btn {
+    width:100%; padding:12px; margin-top:14px; border-radius:8px; border:0;
+    background:var(--accent); color:white; font-weight:600; cursor:pointer;
+  }
+  .small { font-size:13px; color:var(--muted); text-align:center; margin-top:8px; }
+  .result { margin-top:16px; padding:12px; border-radius:10px; text-align:center; font-weight:600; }
+  .result.success { background:rgba(16,185,129,0.15); color:var(--success); }
+  .result.error { background:rgba(239,68,68,0.15); color:var(--danger); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <button id="logoutBtn" style="display:none">Logout</button>
+    <h1>Sharma Gifts®</h1>
+  </header>
+  <div class="content">
+    <!-- LOGIN SECTION -->
+    <section id="loginSection">
+      <label>Email</label>
+      <input id="email" type="email" placeholder="you@example.com" />
+      <label>Password</label>
+      <input id="password" type="password" placeholder="Password" />
+      <button class="btn" id="emailLoginBtn">Login with Email</button>
+      <button class="btn" id="googleLoginBtn">Login with Google</button>
+      <button class="btn" id="phoneLoginBtn">Login with Phone</button>
+      <div id="recaptcha-container"></div>
+      <div class="small" id="loginMsg"></div>
+    </section>
+
+    <!-- PHONE OTP SECTION -->
+    <section id="phoneSection" style="display:none">
+      <label>Phone (+91...)</label>
+      <input id="phoneInput" type="tel" />
+      <button class="btn" id="sendOtpBtn">Send OTP</button>
+      <label>OTP</label>
+      <input id="otpInput" type="text" />
+      <button class="btn" id="verifyOtpBtn">Verify OTP</button>
+      <button class="btn" id="backBtn">Back</button>
+      <div class="small" id="phoneMsg"></div>
+    </section>
+
+    <!-- VERIFICATION SECTION -->
+    <div id="verifyArea" style="display:none">
+      <label>Product ID</label>
+      <input id="prodId" type="text" placeholder="e.g. SPF747" />
+      <label>Product Pass</label>
+      <input id="prodPass" type="password" placeholder="e.g. 510AZ" />
+      <button class="btn" id="verifyBtn">Check Originality</button>
+      <div id="resultBox"></div>
+    </div>
+
+    <!-- ADMIN PANEL -->
+    <div id="adminSection" style="display:none">
+      <hr style="margin:20px 0;border:0;border-top:1px solid #334155">
+      <h3>Admin Panel</h3>
+      <div id="adminMsg" class="small">Manage product codes here...</div>
+      <!-- Add admin controls here -->
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, setPersistence, browserLocalPersistence, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, RecaptchaVerifier, signInWithPhoneNumber, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, get, child, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+// Your Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyBh2k6HJ-_Ch72E5tWTQ0lWtjuJhbAiItA",
+  authDomain: "kamaru-cards.firebaseapp.com",
+  databaseURL: "https://kamaru-cards-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "kamaru-cards",
+  storageBucket: "kamaru-cards.firebasestorage.app",
+  messagingSenderId: "340288762507",
+  appId: "1:340288762507:web:d372231f34ad01392a1a8e",
+  measurementId: "G-LP8WCFG4LX"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
+// UI elements
+const loginSection = document.getElementById('loginSection');
+const phoneSection = document.getElementById('phoneSection');
+const verifyArea = document.getElementById('verifyArea');
+const adminSection = document.getElementById('adminSection');
+const logoutBtn = document.getElementById('logoutBtn');
+
+// Hardcoded admin access
+const adminEmail = "aarav.rajnibala95@gmail.com";
+const adminPhone = "+917696321511";
+
+// Persistent login
+setPersistence(auth, browserLocalPersistence);
+
+// Auth state observer
+onAuthStateChanged(auth, user => {
+  if (user) {
+    loginSection.style.display = 'none';
+    phoneSection.style.display = 'none';
+    verifyArea.style.display = '';
+    logoutBtn.style.display = '';
+    if (user.email === adminEmail || user.phoneNumber === adminPhone) {
+      adminSection.style.display = '';
+    } else {
+      adminSection.style.display = 'none';
+    }
+  } else {
+    loginSection.style.display = '';
+    verifyArea.style.display = 'none';
+    adminSection.style.display = 'none';
+    logoutBtn.style.display = 'none';
+  }
+});
+
+// Email login
+document.getElementById('emailLoginBtn').onclick = async () => {
+  const email = document.getElementById('email').value;
+  const pass = document.getElementById('password').value;
+  try {
+    await signInWithEmailAndPassword(auth, email, pass);
+  } catch (e) {
+    alert(e.message);
+  }
+};
+
+// Google login
+document.getElementById('googleLoginBtn').onclick = async () => {
+  try {
+    const provider = new GoogleAuthProvider();
+    await signInWithPopup(auth, provider);
+  } catch (e) {
+    alert(e.message);
+  }
+};
+
+// Phone login
+document.getElementById('phoneLoginBtn').onclick = () => {
+  phoneSection.style.display = '';
+  loginSection.style.display = 'none';
+  window.recaptchaVerifier = new RecaptchaVerifier('recaptcha-container', { 'size': 'invisible' }, auth);
+};
+
+document.getElementById('sendOtpBtn').onclick = async () => {
+  try {
+    const phoneNumber = document.getElementById('phoneInput').value;
+    const appVerifier = window.recaptchaVerifier;
+    const confirmationResult = await signInWithPhoneNumber(auth, phoneNumber, appVerifier);
+    window.confirmationResult = confirmationResult;
+    document.getElementById('phoneMsg').textContent = 'OTP sent!';
+  } catch (e) {
+    alert(e.message);
+  }
+};
+
+document.getElementById('verifyOtpBtn').onclick = async () => {
+  try {
+    const code = document.getElementById('otpInput').value;
+    await window.confirmationResult.confirm(code);
+  } catch (e) {
+    alert(e.message);
+  }
+};
+
+document.getElementById('backBtn').onclick = () => {
+  phoneSection.style.display = 'none';
+  loginSection.style.display = '';
+};
+
+// Logout
+logoutBtn.onclick = () => signOut(auth);
+
+// Verify candle
+document.getElementById('verifyBtn').onclick = async () => {
+  const prodId = document.getElementById('prodId').value.trim();
+  const prodPass = document.getElementById('prodPass').value.trim();
+  const resultBox = document.getElementById('resultBox');
+  try {
+    const snap = await get(child(ref(db), `codes/${prodId}`));
+    if (!snap.exists()) {
+      resultBox.innerHTML = '<div class="result error">❌ Code not found</div>';
+      return;
+    }
+    const data = snap.val();
+    if (data.pass !== prodPass) {
+      resultBox.innerHTML = '<div class="result error">❌ Password mismatch</div>';
+      return;
+    }
+    if (data.claimed) {
+      resultBox.innerHTML = '<div class="result error">⚠ Already claimed</div>';
+      return;
+    }
+    const user = auth.currentUser;
+    await update(ref(db, `codes/${prodId}`), {
+      claimed: true,
+      claimedBy: user.email || user.phoneNumber,
+      claimedAt: Date.now()
+    });
+    resultBox.innerHTML = '<div class="result success">✅ Original Product — Verified</div>';
+  } catch (e) {
+    resultBox.innerHTML = `<div class="result error">${e.message}</div>`;
+  }
+};
+</script>
+</body>
+</html>
